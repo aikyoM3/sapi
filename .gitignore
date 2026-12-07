@@ -1,9 +1,7 @@
 # Local files
 docs/
 *.md
-AGENTS.md
-CLAUDE.md
-GEMINI.md
-.agents/
-.codex/
-.claude/
+!README.md
+.*
+!.gitignore
+!.env.example
