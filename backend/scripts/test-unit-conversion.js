@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { mapExtractedInvoice } = require('../services/invoiceMappingService');
+const { mapExtractedInvoice, canonicalInvoiceUnit } = require('../services/invoiceMappingService');
 
 const invoice = (quantity, total) => ({
   supplier: { name: 'Nhà cung cấp A' },
@@ -37,8 +37,11 @@ function poolWithMapping(conversionRate) {
 
   const notConfirmed = await mapExtractedInvoice(poolWithMapping(null), invoice(3, 720000), 1);
   assert.equal(notConfirmed.items[0].quantity, 3);
-  assert.equal(notConfirmed.items[0].unit, 'Thùng');
+  assert.equal(notConfirmed.items[0].unit, 'Chai');
   assert.equal(notConfirmed.items[0].conversion_rate, null);
 
-  console.log('PASS: confirmed 1 Thùng = 24 Chai converts 3 Thùng to 72 Chai; unconfirmed unit changes are not applied.');
+  assert.equal(canonicalInvoiceUnit('T'), canonicalInvoiceUnit('Thùng'));
+  assert.notEqual(canonicalInvoiceUnit('Thùng'), canonicalInvoiceUnit('Chai'));
+
+  console.log('PASS: confirmed conversion changes quantity; a mapping without rate keeps quantity and applies its local unit atomically.');
 })().catch((error) => { console.error(error); process.exitCode = 1; });

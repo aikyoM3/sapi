@@ -21,10 +21,10 @@ async function main() {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const page = await context.newPage(); const pageErrors = []; page.on('pageerror', (error) => pageErrors.push(error.message));
     page.on('dialog', () => { throw new Error('Unexpected native browser alert/confirm'); });
-    const gemini = { supplier: { name: 'Test supplier' }, invoice: {}, items: [
-      { name: 'Retained', quantity: 2, unit: 'Cái', unit_price: 100, total_price: 200 },
-      { name: 'Deleted', quantity: 3, unit: 'Cái', unit_price: 10, total_price: 30 },
-    ], total_amount: 230 };
+    const gemini = { supplier: { name: 'Test supplier' }, invoice: {}, layout_type: 'SINGLE_UNIT_COLUMN', items: [
+      { name: 'Retained', quantity: 2, unit: 'Cái', package_quantity: null, package_unit: null, unit_price: 100, price_unit: 'Cái', total_price: 200 },
+      { name: 'Deleted', quantity: 3, unit: 'Cái', package_quantity: null, package_unit: null, unit_price: 10, price_unit: 'Cái', total_price: 30 },
+    ], promotions: [{ description: 'Chiết khấu', amount: 15 }], total_amount: 215 };
     const extraction = { gemini, corresponding: { supplier: { supplier_id: 1, name: 'Test supplier' }, items: [{ product_id: 11, name: 'Retained' }, { product_id: 12, name: 'Deleted' }] } };
     let confirmed; let confirmationRequests = 0; let passwordRequests = 0; let uploadMode = false; let retryRequests = 0;
     await page.route('**/api/**', async (route) => {
@@ -47,12 +47,16 @@ async function main() {
     assert.notEqual(await page.locator('.form-control').first().evaluate((element) => getComputedStyle(element).display), 'none', 'Tabler CSS did not load');
     await page.locator('.invoice-line').nth(1).waitFor(); await page.locator('#settings-icon').waitFor();
     assert.equal(await page.locator('#subtotal').textContent(), '230');
+    assert.equal(await page.locator('#discount').inputValue(), '15');
+    assert(await page.locator('#packaging-header').isHidden());
+    assert(await page.locator('.invoice-line').first().evaluate((row) => row.classList.contains('table-success')));
     const secondProduct = page.locator('.product-name').nth(1); await secondProduct.fill('New');
     await page.locator('.invoice-line').nth(1).locator('.suggestion').first().waitFor();
     assert(!(await page.locator('.invoice-line').nth(1).locator('.suggestions').textContent()).includes('HIDDEN-CODE'));
     await secondProduct.press('ArrowDown'); await secondProduct.press('Enter');
     assert.equal(await secondProduct.inputValue(), 'New Product');
     assert.equal(await page.locator('.line-unit').nth(1).inputValue(), 'Hộp');
+    assert(await page.locator('.invoice-line').nth(1).evaluate((row) => row.classList.contains('table-success')));
     await page.locator('#invoice-number').fill('DRAFT-01'); await page.waitForTimeout(850); await page.reload();
     await page.locator('.invoice-line').nth(1).waitFor(); assert.equal(await page.locator('#invoice-number').inputValue(), 'DRAFT-01');
     assert.equal(await page.locator('.product-name').nth(1).inputValue(), 'New Product'); assert((await page.locator('#draft-status').textContent()).includes('khôi phục'));

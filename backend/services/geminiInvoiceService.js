@@ -25,7 +25,7 @@ const invoiceSchema = {
     },
     money_scale: {
       type: ['number', 'null'], enum: [1, 1000, null],
-      description: 'Multiplier for abbreviated bare monetary figures. Use 1000 with an explicit thousand-VND marker, or for handwritten/form-filled documents only when plausible product price after scaling is supported by at least one independent document-wide notation or arithmetic signal; null when uncertain.',
+      description: 'Multiplier for monetary figures. Use 1000 only with sufficient evidence; otherwise use 1 and preserve the visible numeric amounts. Null is only for an unreadable scale together with unreadable monetary values.',
     },
     supplier: {
       type: 'object',
@@ -236,7 +236,7 @@ function validateInvoice(payload) {
     document_type: DOCUMENT_TYPES.includes(payload.document_type) ? payload.document_type : 'UNKNOWN',
     legibility: LEGIBILITY_LEVELS.includes(payload.legibility) ? payload.legibility : 'PARTIAL',
     layout_type: LAYOUT_TYPES.includes(payload.layout_type) ? payload.layout_type : 'UNKNOWN',
-    money_scale: [1, 1000].includes(payload.money_scale) ? payload.money_scale : null,
+    money_scale: [1, 1000].includes(payload.money_scale) ? payload.money_scale : 1,
     supplier: {
       name: nullableString(payload.supplier.name, 'supplier.name'),
       phone: nullableString(payload.supplier.phone, 'supplier.phone'),

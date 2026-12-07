@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Upload ảnh hàng loạt - SAPI</title>
+    <title>Tạo phiên xử lý ảnh - SAPI</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@latest/dist/css/tabler.css" />
     <style>
       .bulk-banner{border:1px solid var(--tblr-primary);background:var(--tblr-primary-lt);border-radius:.5rem}
@@ -16,7 +16,7 @@
   <body><div class="page">
     <header class="navbar navbar-expand-md"><div class="container-xl"><a class="navbar-brand fw-bold fs-2 text-primary" href="./index.html">SAPI</a></div></header>
     <div class="page-wrapper">
-      <div class="page-header"><div class="container-xl"><div class="row align-items-center"><div class="col"><div class="text-primary fw-bold mb-1">CHẾ ĐỘ HÀNG LOẠT</div><h2 class="page-title">Chụp hoặc chọn nhiều hóa đơn</h2></div><div class="col-auto"><a class="btn btn-outline-secondary" href="./index.html">Quay lại</a></div></div></div></div>
+      <div class="page-header"><div class="container-xl"><div class="row align-items-center"><div class="col"><div class="text-primary fw-bold mb-1">XỬ LÝ NHIỀU HÓA ĐƠN</div><h2 class="page-title">Tạo phiên xử lý ảnh</h2></div><div class="col-auto"><a class="btn btn-outline-secondary" href="./index.html">Quay lại</a></div></div></div></div>
       <div class="page-body"><div class="container-xl">
         <div class="bulk-banner p-3 mb-4"><strong>Mỗi ảnh tương ứng với một hóa đơn riêng.</strong><div class="text-secondary mt-1">Sau khi xác nhận, bạn có thể quay lại danh sách ngay. SAPI sẽ xử lý lần lượt ở chế độ nền và cập nhật trạng thái của từng hóa đơn.</div></div>
         <div class="card"><div class="card-body">
@@ -66,7 +66,7 @@
         const response = await fetch('/api/invoice-sessions/bulk', { method: 'POST', body: form });
         if (response.status === 401) return location.replace('/login.html');
         const result = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(result.error || 'Không thể tạo phiên hàng loạt.');
+        if (!response.ok) throw new Error(result.error || 'Không thể tạo phiên xử lý ảnh.');
         sessionStorage.setItem('sapi.bulkNotice', `Đã đưa ${result.count} hóa đơn vào hàng đợi xử lý.`);
         try { const existing = JSON.parse(localStorage.getItem('sapi.pendingOcrTokens') || '[]'); localStorage.setItem('sapi.pendingOcrTokens', JSON.stringify([...new Set([...existing, ...result.sessions.map((session) => session.sessionToken)])])); } catch { /* Danh sách vẫn tự làm mới nếu trình duyệt chặn storage. */ }
         location.replace('/index.html');

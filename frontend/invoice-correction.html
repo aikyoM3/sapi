@@ -67,6 +67,10 @@
     const displayMoney = (value) => wholeMoney(value) === '' ? '' : money.format(Number(wholeMoney(value)));
     const normalizedUnit = (value) => text(value).trim().toLocaleLowerCase('vi-VN').replace(/\s+/g, ' ');
     const closeNumber = (left, right) => Math.abs(Number(left) - Number(right)) <= Math.max(0.000001, Math.abs(Number(right)) * 0.000001);
+    const promotionDiscount = (promotions) => (Array.isArray(promotions) ? promotions : []).reduce((sum, promotion) => {
+      const amount = Number(promotion?.amount);
+      return Number.isFinite(amount) && amount !== 0 ? sum + Math.abs(amount) : sum;
+    }, 0);
     const extractionFingerprint = () => JSON.stringify((extraction?.gemini?.items || []).map((item) => [item.name, item.quantity, item.unit, item.total_price]));
     function draftData() {
       return {
@@ -80,15 +84,12 @@
         taxMode: document.querySelector('#tax-mode').value,
         taxValue: document.querySelector('#tax-value').value,
         paidAmount: document.querySelector('#paid-amount').value,
-        items: [...itemsBody.querySelectorAll('.invoice-line')].map((row) => ({
-          sourceIndex: row.dataset.sourceIndex,
-          productId: row.querySelector('.product-name').dataset.productId,
-          productName: row.querySelector('.product-name').value,
-          quantity: row.querySelector('.line-quantity').value,
-          unit: row.querySelector('.line-unit').value,
-          unitPrice: row.querySelector('.line-price').value,
-          conversionRate: row.dataset.conversionRate,
-        })),
+        items: [...itemsBody.querySelectorAll('.invoice-line')].map((row) => {
+          const product = row.querySelector('.product-name'); const quantity = row.querySelector('.line-quantity'); const unit = row.querySelector('.line-unit'); const price = row.querySelector('.line-price');
+          return { sourceIndex: row.dataset.sourceIndex, productId: product.dataset.productId, productName: product.value,
+            productUserEdited: product.dataset.userEdited === 'true', quantity: quantity.value, quantityUserEdited: quantity.dataset.userEdited === 'true',
+            unit: unit.value, unitUserEdited: unit.dataset.userEdited === 'true', unitPrice: price.value, priceUserEdited: price.dataset.userEdited === 'true', conversionRate: row.dataset.conversionRate };
+        }),
       };
     }
     function saveDraft() {
@@ -118,18 +119,28 @@
         // A blank old draft must not erase a mapping created after that draft
         // was saved. Explicit user selections/text still take precedence.
         if (text(saved.productId) || text(saved.productName).trim()) {
-          product.value = text(saved.productName); product.dataset.productId = text(saved.productId); product.dataset.autoMapped = ''; product.dataset.userEdited = 'true';
+          product.value = text(saved.productName); product.dataset.productId = text(saved.productId); product.dataset.autoMapped = ''; product.dataset.userEdited = saved.productUserEdited === true ? 'true' : '';
         }
-        row.querySelector('.line-quantity').value = text(saved.quantity); row.querySelector('.line-unit').value = text(saved.unit); row.querySelector('.line-price').value = wholeMoney(saved.unitPrice); row.dataset.conversionRate = text(saved.conversionRate);
+        const quantity = row.querySelector('.line-quantity'); const unit = row.querySelector('.line-unit'); const price = row.querySelector('.line-price');
+        if (text(saved.quantity).trim() && (saved.quantityUserEdited === true || !text(quantity.value).trim())) quantity.value = text(saved.quantity);
+        if (text(saved.unit).trim() && (saved.unitUserEdited === true || !text(unit.value).trim())) unit.value = text(saved.unit);
+        if (text(saved.unitPrice).trim() && (saved.priceUserEdited === true || !text(price.value).trim())) price.value = wholeMoney(saved.unitPrice);
+        quantity.dataset.userEdited = saved.quantityUserEdited === true ? 'true' : ''; unit.dataset.userEdited = saved.unitUserEdited === true ? 'true' : ''; price.dataset.userEdited = saved.priceUserEdited === true ? 'true' : '';
+        row.dataset.conversionRate = text(saved.conversionRate);
       });
       const selectedSupplierId = document.querySelector('#supplier-id').value;
       document.querySelector('#supplier-selection-status').textContent = selectedSupplierId
         ? `${hasDraftSupplier ? 'Đã khôi phục lựa chọn' : 'Đã tự đối chiếu'}: ${text(document.querySelector('#supplier-name').value)}.`
         : 'Đã khôi phục tên đang nhập; hãy chọn nhà cung cấp từ danh sách gợi ý.';
       document.querySelector('#draft-status').textContent = `Đã khôi phục bản nháp lưu lúc ${new Date(draft.savedAt).toLocaleString('vi-VN')}`;
+      if (Number(selectedSupplierId)) setTimeout(() => remapProductsForSupplier(selectedSupplierId), 0);
       return true;
     }
     function initialUsedPrice(item, mapped) {
+      // A confirmed promotional gift without a price is free; keep the OCR
+      // value unchanged and allow the user to edit the used price.
+      if (item.line_type === 'PROMOTION_ITEM' && item.line_status === 'ACTIVE'
+          && item.unit_price == null && (item.total_price == null || Number(item.total_price) === 0)) return 0;
       const quantity = Number(mapped?.quantity ?? item.quantity); const total = Number(item.total_price); const price = Number(mapped?.unit_price ?? item.unit_price);
       if (quantity > 0 && item.total_price !== null && item.total_price !== undefined && Number.isFinite(total) && total >= 0
           && (!Number.isFinite(price) || Math.abs(quantity * price - total) > Math.max(.01, Math.abs(total) * .000001))) return total / quantity;
@@ -198,9 +209,9 @@
       const productInput = createInput('product-name', mapped?.name); productInput.dataset.productId = text(mapped?.product_id); productInput.dataset.autoMapped = mapped?.product_id ? 'true' : '';
       productInput.addEventListener('input', () => { productInput.dataset.productId = ''; productInput.dataset.autoMapped = ''; productInput.dataset.userEdited = 'true'; productInput.classList.remove('is-invalid'); row.dataset.conversionRate = ''; });
       const suggestions = document.createElement('div'); suggestions.className = 'suggestions'; productWrap.append(productInput, suggestions);
-      buildSuggestions(productInput, suggestions, '/api/products/search', (product) => { productInput.value = product.product_name; productInput.dataset.productId = product.product_id; productInput.dataset.autoMapped = ''; productInput.dataset.userEdited = 'true'; productInput.classList.remove('is-invalid'); row.dataset.conversionRate = ''; row.querySelector('.line-unit').value = text(product.primary_unit); scheduleDraftSave(); });
+      buildSuggestions(productInput, suggestions, '/api/products/search', (product) => { productInput.value = product.product_name; productInput.dataset.productId = product.product_id; productInput.dataset.autoMapped = ''; productInput.dataset.userEdited = 'true'; productInput.classList.remove('is-invalid'); row.dataset.conversionRate = ''; row.querySelector('.line-unit').value = text(product.primary_unit); updateRowState(row); scheduleDraftSave(); });
       const usedPrice = initialUsedPrice(item, mapped); const normalized = item.total_price != null && item.quantity > 0 && Number(item.unit_price) * Number(item.quantity) !== Number(item.total_price);
-      const details = [item.package_quantity && `${item.package_quantity} ${text(item.package_unit)}`.trim(), item.price_unit && `Giá theo ${item.price_unit}`, normalized && 'Đơn giá sử dụng đã quy đổi theo thành tiền', item.line_type === 'PROMOTION_ITEM' && 'Hàng khuyến mại', item.line_status === 'UNCERTAIN' && `Cần kiểm tra: ${text(item.status_reason)}`].filter(Boolean).join(' · ');
+      const details = [item.package_quantity && `${item.package_quantity} ${text(item.package_unit)}`.trim(), showPackagingDetails && item.price_unit && normalizedUnit(item.price_unit) !== normalizedUnit(item.unit) && `Giá theo ${item.price_unit}`, normalized && 'Đơn giá sử dụng đã quy đổi theo thành tiền', item.line_type === 'PROMOTION_ITEM' && 'Hàng khuyến mại', item.line_status === 'UNCERTAIN' && `Cần kiểm tra: ${text(item.status_reason)}`].filter(Boolean).join(' · ');
       const detailsCell = td(details, showPackagingDetails ? '' : 'd-none');
       row.append(td(index + 1, 'text-center'), td(item.name, 'read-name'), td(productWrap), td(item.quantity, 'text-end'), td(createInput('line-quantity text-end', mapped?.quantity ?? item.quantity, 'number')), td(item.unit), td(createInput('line-unit', mapped?.unit ?? item.unit)), detailsCell, td(displayMoney(item.unit_price), 'text-end'), td(createMoneyInput('line-price text-end', usedPrice)), td(displayMoney(item.total_price), 'text-end'));
       const total = document.createElement('strong'); total.className = 'line-total'; row.append(td(total, 'text-end'));
@@ -211,6 +222,7 @@
       });
       row.append(td(remove, 'text-center')); itemsBody.append(row);
       row.querySelectorAll('input').forEach((input) => input.setAttribute('aria-label', `${input.classList.contains('product-name') ? 'Hàng hóa tương ứng' : input.classList.contains('line-quantity') ? 'Số lượng sử dụng' : input.classList.contains('line-unit') ? 'Đơn vị sử dụng' : 'Đơn giá sử dụng'} dòng ${index + 1}`));
+      row.querySelectorAll('.line-quantity,.line-unit,.line-price').forEach((input) => input.addEventListener('input', () => { input.dataset.userEdited = 'true'; }));
       row.querySelectorAll('input[type="number"]').forEach((input) => { input.required = true; });
       row.querySelector('.line-quantity').min = '0.01';
     }
@@ -275,9 +287,25 @@
         dialog.showModal();
       });
     }
+    function updateRowState(row) {
+      const product = row.querySelector('.product-name');
+      const quantity = Number(row.querySelector('.line-quantity').value);
+      const unit = row.querySelector('.line-unit').value.trim();
+      const priceText = row.querySelector('.line-price').value.trim();
+      const price = Number(priceText);
+      const complete = Number(product.dataset.productId) > 0 && quantity > 0
+        && Boolean(unit) && priceText !== '' && Number.isFinite(price) && price >= 0;
+      row.classList.toggle('table-success', complete && !row.classList.contains('table-warning'));
+    }
     function updateTotals() {
       const rows = [...itemsBody.querySelectorAll('.invoice-line')];
-      let subtotal = 0; rows.forEach((row, index) => { row.cells[0].textContent = index + 1; row.querySelector('.delete-line').setAttribute('aria-label', `Xóa dòng ${index + 1}: ${row.dataset.externalName}`); row.querySelectorAll('input[aria-label]').forEach((input) => input.setAttribute('aria-label', input.getAttribute('aria-label').replace(/ dòng \d+$/, ` dòng ${index + 1}`))); const total = numberValue(row.querySelector('.line-quantity')) * numberValue(row.querySelector('.line-price')); row.querySelector('.line-total').textContent = money.format(total); subtotal += total; });
+      let subtotal = 0; rows.forEach((row, index) => {
+        row.cells[0].textContent = index + 1;
+        row.querySelector('.delete-line').setAttribute('aria-label', `Xóa dòng ${index + 1}: ${row.dataset.externalName}`);
+        row.querySelectorAll('input[aria-label]').forEach((input) => input.setAttribute('aria-label', input.getAttribute('aria-label').replace(/ dòng \d+$/, ` dòng ${index + 1}`)));
+        const total = numberValue(row.querySelector('.line-quantity')) * numberValue(row.querySelector('.line-price'));
+        row.querySelector('.line-total').textContent = money.format(total); subtotal += total; updateRowState(row);
+      });
       const discount = numberValue(document.querySelector('#discount')); const taxable = Math.max(0, subtotal - discount); const taxValue = numberValue(document.querySelector('#tax-value')); const taxMode = document.querySelector('#tax-mode').value; const taxAmount = taxMode === 'PERCENT' ? taxable * taxValue / 100 : taxValue; const taxRate = taxable > 0 ? taxAmount / taxable * 100 : 0;
       const grandTotal = taxable + taxAmount; const paidRaw = document.querySelector('#paid-amount').value.trim(); const paidAmount = paidRaw === '' ? grandTotal : numberValue(document.querySelector('#paid-amount'));
       document.querySelector('#table-subtotal').textContent = money.format(subtotal); document.querySelector('#subtotal').textContent = money.format(subtotal); document.querySelector('#grand-total').textContent = money.format(grandTotal); document.querySelector('#tax-equivalent').textContent = taxMode === 'PERCENT' ? `Tương đương ${money.format(taxAmount)} VND` : `Tương đương ${money.format(taxRate)}%`; document.querySelector('#paid-hint').textContent = paidRaw === '' ? `Mặc định ${money.format(grandTotal)} VND` : `Còn lại ${money.format(Math.max(0, grandTotal - paidAmount))} VND`;
@@ -294,9 +322,22 @@
         const payload = await api(`/api/invoice-sessions/${encodeURIComponent(sessionToken)}/mapping?supplierId=${encodeURIComponent(supplierId)}`); let filled = 0;
         [...itemsBody.querySelectorAll('.invoice-line')].forEach((row) => {
           const index = Number(row.dataset.sourceIndex); const mapped = payload.corresponding?.items?.[index]; const original = extraction.gemini.items?.[index]; const input = row.querySelector('.product-name');
-          if (!original || input.dataset.userEdited === 'true') return;
+          if (!original) return;
+          const currentProductId = Number(input.dataset.productId);
+          const mappedProductId = Number(mapped?.product_id);
+          const userSelectedDifferentProduct = input.dataset.userEdited === 'true'
+            && currentProductId > 0 && mappedProductId > 0 && currentProductId !== mappedProductId;
+          if (userSelectedDifferentProduct) return;
           if (mapped?.product_id) {
-            input.value = text(mapped.name); input.dataset.productId = text(mapped.product_id); input.dataset.autoMapped = 'true'; input.classList.remove('is-invalid'); row.dataset.conversionRate = text(mapped.conversion_rate); row.querySelector('.line-quantity').value = text(mapped.quantity ?? original.quantity); row.querySelector('.line-unit').value = text(mapped.unit ?? original.unit); row.querySelector('.line-price').value = wholeMoney(initialUsedPrice(original, mapped)); filled += 1;
+            const quantity = row.querySelector('.line-quantity'); const unit = row.querySelector('.line-unit'); const price = row.querySelector('.line-price');
+            if (input.dataset.userEdited !== 'true' || !currentProductId || currentProductId === mappedProductId) {
+              input.value = text(mapped.name); input.dataset.productId = text(mapped.product_id); input.dataset.autoMapped = 'true'; input.classList.remove('is-invalid');
+            }
+            row.dataset.conversionRate = text(mapped.conversion_rate);
+            if (quantity.dataset.userEdited !== 'true' || !quantity.value.trim()) quantity.value = text(mapped.quantity ?? original.quantity);
+            if (unit.dataset.userEdited !== 'true' || !unit.value.trim()) unit.value = text(mapped.unit ?? original.unit);
+            if (price.dataset.userEdited !== 'true' || !price.value.trim()) price.value = wholeMoney(initialUsedPrice(original, mapped));
+            filled += 1;
           } else if (input.dataset.autoMapped === 'true') {
             input.value = ''; input.dataset.productId = ''; input.dataset.autoMapped = ''; row.dataset.conversionRate = ''; row.querySelector('.line-quantity').value = text(original.quantity); row.querySelector('.line-unit').value = text(original.unit); row.querySelector('.line-price').value = wholeMoney(initialUsedPrice(original));
           }
@@ -337,11 +378,13 @@
       extraction = payload.extraction; const gemini = extraction.gemini; const mapped = extraction.corresponding || {}; const supplier = gemini.supplier || {}; const invoice = gemini.invoice || {};
       document.querySelector('#read-supplier').textContent = text(supplier.name) || '—'; document.querySelector('#read-phone').textContent = text(supplier.phone) || '—'; document.querySelector('#read-address').textContent = text(supplier.address) || '—';
       await resolveSupplierSelection(mapped.supplier, supplier); document.querySelector('#invoice-number').value = text(mapped.invoice?.number || invoice.number); document.querySelector('#invoice-date').value = text(mapped.invoice?.date || invoice.date);
-      showPackagingDetails = (gemini.items || []).some((item) => item.package_quantity !== null && item.package_quantity !== undefined || text(item.package_unit) || text(item.price_unit));
+      showPackagingDetails = gemini.layout_type === 'SPLIT_QUANTITY_COLUMNS'
+        || (gemini.items || []).some((item) => Number(item.package_quantity) > 0);
       document.querySelector('#packaging-header').classList.toggle('d-none', !showPackagingDetails); document.querySelector('#table-subtotal-label').colSpan = showPackagingDetails ? 11 : 10;
       (gemini.items || []).forEach((item, index) => { if ((item.line_status || 'ACTIVE') !== 'CANCELLED') addItem(item, mapped.items?.[index], index); });
       const sanityRows = new Set((extraction.sanity?.issues || []).filter((issue) => issue.severity === 'warning' && Number.isInteger(issue.item_index)).map((issue) => String(issue.item_index))); [...itemsBody.querySelectorAll('.invoice-line')].forEach((row) => row.classList.toggle('table-warning', row.classList.contains('table-warning') || sanityRows.has(row.dataset.sourceIndex)));
-      const cancelled = (gemini.items || []).filter((item) => item.line_status === 'CANCELLED'); const uncertain = (gemini.items || []).filter((item) => item.line_status === 'UNCERTAIN'); const promotions = gemini.promotions || []; const audit = document.querySelector('#ocr-audit');
+      const cancelled = (gemini.items || []).filter((item) => item.line_status === 'CANCELLED'); const uncertain = (gemini.items || []).filter((item) => item.line_status === 'UNCERTAIN'); const promotions = gemini.promotions || []; const discountRead = promotionDiscount(promotions); const audit = document.querySelector('#ocr-audit');
+      if (discountRead > 0) document.querySelector('#discount').value = wholeMoney(discountRead);
       const notes = [];
       if (['HANDWRITTEN', 'MIXED'].includes(gemini.document_type)) notes.push(`Đã dùng chế độ đọc chứng từ ${gemini.document_type === 'HANDWRITTEN' ? 'viết tay' : 'kết hợp in và viết tay'}; hãy kiểm tra kỹ các ô để trống.`);
       if (gemini.legibility === 'PARTIAL') notes.push('Chỉ đọc chắc chắn được một phần chứng từ; các giá trị không rõ được để trống.');

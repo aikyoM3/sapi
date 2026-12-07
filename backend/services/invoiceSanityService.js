@@ -25,15 +25,19 @@ function parseVisibleMoney(value) {
 function normalizeScaledValue(value, rawValue, scale) {
   const numeric = value === null || value === undefined ? null : Number(value);
   const raw = parseVisibleMoney(rawValue);
-  if (!Number.isFinite(numeric) || !Number.isFinite(raw) || scale !== 1000) return { value, applied: false };
+  if (!Number.isFinite(raw) || ![1, 1000].includes(scale)) return { value, applied: false };
   const rawText = String(rawValue).trim().toLocaleLowerCase('vi-VN').replace(/\s+/g, '');
   const explicitlyScaled = /(?:k|nghìn|ngàn)(?:vnd|vnđ|đồng|đ|₫)?$/.test(rawText)
-    || Math.abs(raw) >= 1000
-    || /[.,]\d{3}(?:[.,]\d{3})*(?:vnd|vnđ|đồng|đ|₫)?$/.test(rawText);
-  // Explicit suffixes and formatted/full amounts are themselves reliable VND evidence.
+    || /(?:vnd|vnđ|đồng|đ|₫)$/.test(rawText);
+  // A suffix/currency marker makes the raw value explicit VND. Separators alone
+  // do not: on a thousand-VND handwritten note, "1.884" means 1,884 thousand.
+  if (scale === 1) return Number.isFinite(numeric) && closeMoney(numeric, raw)
+    ? { value: numeric, applied: false }
+    : { value: raw, applied: true };
   if (explicitlyScaled) return closeMoney(numeric, raw)
     ? { value: numeric, applied: false }
     : { value: raw, applied: true };
+  if (!Number.isFinite(numeric)) return { value: raw * 1000, applied: true };
   if (closeMoney(numeric, raw * 1000)) return { value: numeric, applied: false };
   if (closeMoney(numeric, raw)) return { value: raw * 1000, applied: true };
   return { value, applied: false };
@@ -52,12 +56,13 @@ function arithmeticMoneyCandidate(item) {
 }
 
 function normalizeInvoiceMoney(invoice) {
-  const normalized = { ...invoice, items: [] };
+  const effectiveScale = invoice.money_scale === 1000 ? 1000 : 1;
+  const normalized = { ...invoice, money_scale: effectiveScale, items: [] };
   const issues = [];
   for (const [index, source] of (invoice.items || []).entries()) {
     const item = { ...source };
-    const price = normalizeScaledValue(item.unit_price, item.raw_unit_price, invoice.money_scale);
-    const total = normalizeScaledValue(item.total_price, item.raw_total_price, invoice.money_scale);
+    const price = normalizeScaledValue(item.unit_price, item.raw_unit_price, effectiveScale);
+    const total = normalizeScaledValue(item.total_price, item.raw_total_price, effectiveScale);
     item.unit_price = price.value;
     item.total_price = total.value;
     const appliedFields = [];
@@ -76,7 +81,7 @@ function normalizeInvoiceMoney(invoice) {
     });
     normalized.items.push(item);
   }
-  const totalAmount = normalizeScaledValue(invoice.total_amount, invoice.raw_total_amount, invoice.money_scale);
+  const totalAmount = normalizeScaledValue(invoice.total_amount, invoice.raw_total_amount, effectiveScale);
   normalized.total_amount = totalAmount.value;
   let totalApplied = totalAmount.applied;
   if (!totalApplied && finitePositive(normalized.total_amount)) {
@@ -118,10 +123,12 @@ function normalizeCells(cells) {
   })).filter((cell) => cell.sub_header || Number.isFinite(cell.value));
 }
 
-function inspectLine(item, index) {
+function inspectLine(item, index, layoutType) {
   const normalized = { ...item, quantity_cells: normalizeCells(item.quantity_cells) };
   const issues = [];
   const activeCells = normalized.quantity_cells.filter((cell) => finitePositive(cell.value));
+  const labelledQuantityColumns = normalized.quantity_cells.filter((cell) => normalizedText(cell.sub_header));
+  const hasSplitQuantityColumns = layoutType === 'SPLIT_QUANTITY_COLUMNS' || labelledQuantityColumns.length > 1;
   const quantity = finitePositive(item.quantity);
   const unitPrice = finitePositive(item.unit_price);
   const total = finitePositive(item.total_price);
@@ -132,12 +139,14 @@ function inspectLine(item, index) {
     if (active.sub_header && normalizedText(active.sub_header) !== normalizedText(item.unit)) {
       normalized.quantity = active.value;
       normalized.unit = active.sub_header;
-      issues.push({
-        code: 'UNIT_COLUMN_MISMATCH',
-        item_index: index,
-        severity: 'warning',
-        message: `Dòng ${index + 1}: ô số lượng có giá trị nằm dưới cột “${active.sub_header}”; đây là đơn vị chuẩn hóa đề xuất.`,
-      });
+      if (hasSplitQuantityColumns) {
+        issues.push({
+          code: 'UNIT_COLUMN_MISMATCH',
+          item_index: index,
+          severity: 'warning',
+          message: `Dòng ${index + 1}: ô số lượng có giá trị nằm dưới cột “${active.sub_header}”; đây là đơn vị chuẩn hóa đề xuất.`,
+        });
+      }
     }
   } else if (activeCells.length > 1) {
     issues.push({
@@ -164,7 +173,9 @@ function inspectLine(item, index) {
         code: 'TOTAL_MISMATCH',
         item_index: index,
         severity: 'warning',
-        message: `Dòng ${index + 1}: số lượng, quy cách, đơn giá và thành tiền chưa khớp nhau.`,
+        message: factor
+          ? `Dòng ${index + 1}: số lượng, quy cách, đơn giá và thành tiền chưa khớp nhau.`
+          : `Dòng ${index + 1}: số lượng, đơn giá và thành tiền chưa khớp nhau.`,
       });
     }
   }
@@ -177,7 +188,7 @@ function inspectInvoice(invoice) {
   const items = [];
   const issues = [...money.issues];
   for (const [index, item] of (money.invoice.items || []).entries()) {
-    const inspected = inspectLine(item, index);
+    const inspected = inspectLine(item, index, money.invoice.layout_type);
     items.push(inspected.item);
     issues.push(...inspected.issues);
   }

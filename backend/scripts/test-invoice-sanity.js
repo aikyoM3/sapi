@@ -32,6 +32,17 @@ mixed.items[0].quantity_cells = [{ sub_header: 'Thùng', value: 2 }, { sub_heade
 const mixedResult = inspectInvoice(mixed);
 assert(mixedResult.issues.some((issue) => issue.code === 'MULTIPLE_QUANTITY_CELLS'));
 
+const ordinarySingleUnit = {
+  layout_type: 'SINGLE_UNIT_COLUMN',
+  items: [{ name: 'Nước', quantity: 2, unit: null, raw_unit_column: 'Chai',
+    quantity_cells: [{ sub_header: 'Chai', value: 2 }], package_quantity: null,
+    package_unit: null, unit_price: 10000, price_unit: 'Chai', total_price: 20000 }],
+};
+const ordinaryResult = inspectInvoice(ordinarySingleUnit);
+assert.equal(ordinaryResult.invoice.items[0].unit, 'Chai');
+assert(!ordinaryResult.issues.some((issue) => issue.code === 'UNIT_COLUMN_MISMATCH'));
+assert.equal(ordinaryResult.needsVerification, false);
+
 const thousandInvoice = {
   document_type: 'HANDWRITTEN', layout_type: 'FREE_FORM', money_scale: 1000,
   total_amount: 24, raw_total_amount: '24',
@@ -64,11 +75,32 @@ formattedRaw.items[0].raw_unit_price = '12.000đ';
 const formattedResult = inspectInvoice(formattedRaw);
 assert.equal(formattedResult.invoice.items[0].unit_price, 12000);
 
+const missingNormalizedValues = structuredClone(thousandInvoice);
+missingNormalizedValues.items[0].unit_price = null;
+missingNormalizedValues.items[0].total_price = null;
+missingNormalizedValues.items[0].raw_total_price = '1.884';
+missingNormalizedValues.total_amount = null;
+missingNormalizedValues.raw_total_amount = '5.028';
+const restoredRawMoney = inspectInvoice(missingNormalizedValues);
+assert.equal(restoredRawMoney.invoice.items[0].unit_price, 12000);
+assert.equal(restoredRawMoney.invoice.items[0].total_price, 1884000);
+assert.equal(restoredRawMoney.invoice.total_amount, 5028000);
+
 const unknownScale = structuredClone(thousandInvoice);
 unknownScale.money_scale = null;
 const uncertain = inspectInvoice(unknownScale);
+assert.equal(uncertain.invoice.money_scale, 1);
 assert.equal(uncertain.invoice.items[0].unit_price, 12);
 assert.equal(uncertain.invoice.items[0].total_price, 24);
+
+const unknownScaleRawOnly = structuredClone(unknownScale);
+unknownScaleRawOnly.items[0].unit_price = null;
+unknownScaleRawOnly.items[0].total_price = null;
+unknownScaleRawOnly.total_amount = null;
+const preservedRawNumbers = inspectInvoice(unknownScaleRawOnly);
+assert.equal(preservedRawNumbers.invoice.items[0].unit_price, 12);
+assert.equal(preservedRawNumbers.invoice.items[0].total_price, 24);
+assert.equal(preservedRawNumbers.invoice.total_amount, 24);
 
 const arithmeticEvidence = structuredClone(thousandInvoice);
 arithmeticEvidence.money_scale = null;
@@ -84,4 +116,4 @@ inferredInvoiceTotal.raw_total_amount = null;
 const inferredTotalResult = inspectInvoice(inferredInvoiceTotal);
 assert.equal(inferredTotalResult.invoice.total_amount, 24000);
 
-console.log('PASS: invoice sanity handles units, package totals, disagreements and guarded thousand-VND normalization.');
+console.log('PASS: invoice sanity handles ordinary units, package totals, disagreements and guarded thousand-VND normalization.');

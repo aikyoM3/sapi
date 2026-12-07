@@ -243,14 +243,33 @@ async function syncProducts(pool, lastModifiedFrom, userId, config) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    for (const product of products) await client.query(`
-      INSERT INTO product (user_id,kiotviet_id,product_code,product_name,primary_unit,quantity,kiotviet_category_id,kiotviet_modified_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-      ON CONFLICT (user_id,kiotviet_id) WHERE user_id IS NOT NULL AND kiotviet_id IS NOT NULL DO UPDATE SET
-        product_code=EXCLUDED.product_code, product_name=EXCLUDED.product_name, primary_unit=EXCLUDED.primary_unit,
-        quantity=COALESCE(EXCLUDED.quantity,product.quantity), kiotviet_category_id=EXCLUDED.kiotviet_category_id,
-        kiotviet_modified_at=EXCLUDED.kiotviet_modified_at
-    `, [userId, product.id, product.code || null, product.name || product.fullName || `KiotViet product ${product.id}`, product.unit || null, product.onHand ?? null, product.categoryId || null, product.modifiedDate || null]);
+    for (const product of products) {
+      const values = [userId, product.id, product.code || null,
+        product.name || product.fullName || `KiotViet product ${product.id}`,
+        product.unit || null, product.onHand ?? null, product.categoryId || null, product.modifiedDate || null];
+      // IDs change when the account switches retailer. Prefer the exact
+      // external ID; otherwise reuse a uniquely coded local product so its
+      // mappings and historical invoice references survive the switch.
+      const updated = await client.query(`
+        UPDATE product SET kiotviet_id=$2, product_code=$3, product_name=$4,
+          primary_unit=$5, quantity=COALESCE($6,product.quantity),
+          kiotviet_category_id=$7, kiotviet_modified_at=$8
+        WHERE product_id = COALESCE(
+          (SELECT product_id FROM product WHERE user_id=$1 AND kiotviet_id=$2 LIMIT 1),
+          (SELECT MIN(product_id) FROM product WHERE user_id=$1 AND product_code=$3
+            HAVING COUNT(*)=1)
+        )
+        RETURNING product_id
+      `, values);
+      if (!updated.rowCount) await client.query(`
+        INSERT INTO product (user_id,kiotviet_id,product_code,product_name,primary_unit,quantity,kiotviet_category_id,kiotviet_modified_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+        ON CONFLICT (user_id,kiotviet_id) WHERE user_id IS NOT NULL AND kiotviet_id IS NOT NULL DO UPDATE SET
+          product_code=EXCLUDED.product_code, product_name=EXCLUDED.product_name, primary_unit=EXCLUDED.primary_unit,
+          quantity=COALESCE(EXCLUDED.quantity,product.quantity), kiotviet_category_id=EXCLUDED.kiotviet_category_id,
+          kiotviet_modified_at=EXCLUDED.kiotviet_modified_at
+      `, values);
+    }
     await client.query('COMMIT');
   } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
   return { entity: 'products', received: products.length, upserted: products.length };

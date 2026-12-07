@@ -128,10 +128,15 @@ module.exports = function dataRoutes(pool) {
             WHERE NOT (
               p.product_name ILIKE '%' || search_token || '%'
               OR COALESCE(p.product_code, '') ILIKE '%' || search_token || '%'
+              OR COALESCE(p.primary_unit, '') ILIKE '%' || search_token || '%'
               OR EXISTS (
                 SELECT 1 FROM productmapping pm_search
                 WHERE pm_search.local_product_id = p.product_id
-                  AND pm_search.provider_product_name ILIKE '%' || search_token || '%'
+                  AND (
+                    pm_search.provider_product_name ILIKE '%' || search_token || '%'
+                    OR COALESCE(pm_search.provider_unit, '') ILIKE '%' || search_token || '%'
+                    OR COALESCE(pm_search.local_unit, '') ILIKE '%' || search_token || '%'
+                  )
               )
             )
           )

@@ -44,6 +44,14 @@ function normalizedMappingText(value) {
     .replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
 }
 
+function canonicalInvoiceUnit(value) {
+  const unit = normalizedMappingText(value).replace(/\s+/g, '');
+  const aliases = new Map([
+    ['t', 'thung'], ['th', 'thung'], ['thg', 'thung'], ['thung', 'thung'],
+  ]);
+  return aliases.get(unit) || unit;
+}
+
 function mappingTokens(value) {
   const normalized = normalizedMappingText(value);
   return normalized ? [...new Set(normalized.split(' '))] : [];
@@ -180,9 +188,10 @@ async function mapExtractedInvoice(pool, gemini, userId, options = {}) {
             : Number.isFinite(extractedPrice) ? extractedPrice / rate : gemini.items[index].unit_price;
           corresponding.items[index].conversion_rate = rate;
         } else {
-          const sameUnit = String(product.provider_unit || '').trim().toLocaleLowerCase('vi-VN')
-            === String(product.local_unit || '').trim().toLocaleLowerCase('vi-VN');
-          corresponding.items[index].unit = sameUnit ? product.local_unit : gemini.items[index].unit;
+          // A confirmed ProductMapping is atomic: its product and local unit
+          // must be restored together. A missing rate means a 1:1 unit label
+          // mapping; quantity changes only when an explicit rate is stored.
+          corresponding.items[index].unit = product.local_unit || product.primary_unit || gemini.items[index].unit;
           corresponding.items[index].conversion_rate = null;
         }
       }
@@ -196,5 +205,5 @@ async function mapExtractedInvoice(pool, gemini, userId, options = {}) {
 
 module.exports = {
   mapExtractedInvoice, correspondingFromGemini,
-  normalizedMappingText, fuzzyMappingScore, chooseTolerantMapping,
+  normalizedMappingText, canonicalInvoiceUnit, fuzzyMappingScore, chooseTolerantMapping,
 };

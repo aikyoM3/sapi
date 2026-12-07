@@ -118,13 +118,14 @@ Sau khi phân loại các dòng giao dịch, tạo một object cho mỗi mục,
 - quantity: số lượng.
 - unit: lấy từ nhãn hoặc tiêu đề gắn với chính ô quantity. Khi vùng số lượng có nhiều cột con theo đơn vị, lần theo đường kẻ/căn chỉnh tới tiêu đề của ô có số; không lấy tiêu đề cột bên cạnh hoặc đơn vị áp dụng cho giá.
 - Tự nhận diện quy cách từ nhãn, tiêu đề, cột và cấu trúc bảng. Chỉ đặt package_quantity khi chứng từ thể hiện rõ một hệ số đóng gói/quy đổi; chỉ đặt package_unit khi đơn vị con đi kèm hệ số được thể hiện rõ.
+- Hóa đơn chỉ có một đơn vị thông thường không phải là quy cách: package_quantity và package_unit phải là null. Không tạo quy cách chỉ vì unit, raw_unit_column hoặc price_unit có giá trị hay cùng tên với nhau.
 - Con số hoặc đơn vị xuất hiện trong tên/mô tả sản phẩm không đủ để tự tạo quy cách nếu không có bằng chứng bố cục hỗ trợ. Kiến thức sản phẩm và phép tính thành tiền không phải bằng chứng duy nhất.
 - Nếu chứng từ không có quy cách rõ ràng hoặc quan hệ giữa các ô chưa chắc chắn, package_quantity và package_unit phải là null.
 - unit_price: giữ đúng giá trị kinh tế của đơn giá in/viết trên hóa đơn và chuẩn hóa sang VND khi đơn vị tiền được xác định chắc chắn; không tính ngược để ép khớp.
 - raw_unit_price và raw_total_price: giữ đúng chuỗi số tiền nhìn thấy trước khi chuẩn hóa, gồm dấu phân cách hoặc hậu tố như k/nghìn nếu có.
 - price_unit: đơn vị mà unit_price áp dụng, chỉ ghi khi nhãn/cấu trúc chứng từ thể hiện rõ; không mặc định trùng với unit hay package_unit.
 - total_price: ưu tiên giữ nguyên thành tiền được in/viết trên dòng. Không thay bằng quantity × unit_price khi đơn giá áp dụng theo đơn vị con.
-- Các field số tiền unit_price, total_price và total_amount phải là giá trị VND sau chuẩn hóa. money_scale=1000 khi chứng từ ghi rõ đơn vị nghìn đồng (nghìn/ngàn, k, 000đ). Với HANDWRITTEN/MIXED hoặc phiếu mẫu điền khung có giá trị giao dịch viết tay nhưng không ghi đơn vị tiền, chỉ được suy luận money_scale=1000 khi dấu hiệu về loại hàng là bắt buộc: cách hiểu các số đó là số VND nguyên gốc phải rõ ràng phi thực tế trong khi nhân 1.000 tạo mức giá hợp lý; đồng thời phải có thêm ít nhất một bằng chứng độc lập là (a) nhiều đơn giá/thành tiền/tổng cùng dùng cách viết tắt nhất quán, hoặc (b) phép tính số lượng × đơn giá = thành tiền khớp trên nhiều dòng hay khớp tổng phiếu. Không dùng riêng kiến thức giá mặt hàng hoặc riêng việc số tiền nhỏ làm căn cứ. Chỉ có một dòng, tên hàng không chắc, các dấu hiệu mâu thuẫn hoặc cả hai cách hiểu đều có thể hợp lý thì money_scale=null. money_scale=1 khi số đã ghi theo đồng.
+- Các field số tiền unit_price, total_price và total_amount phải là JSON number. money_scale=1000 khi chứng từ ghi rõ đơn vị nghìn đồng (nghìn/ngàn, k, 000đ). Với HANDWRITTEN/MIXED hoặc phiếu mẫu điền khung có giá trị giao dịch viết tay nhưng không ghi đơn vị tiền, chỉ được suy luận money_scale=1000 khi dấu hiệu về loại hàng là bắt buộc: cách hiểu các số đó là số VND nguyên gốc phải rõ ràng phi thực tế trong khi nhân 1.000 tạo mức giá hợp lý; đồng thời phải có thêm ít nhất một bằng chứng độc lập là (a) nhiều đơn giá/thành tiền/tổng cùng dùng cách viết tắt nhất quán, hoặc (b) phép tính số lượng × đơn giá = thành tiền khớp trên nhiều dòng hay khớp tổng phiếu. Không dùng riêng kiến thức giá mặt hàng hoặc riêng việc số tiền nhỏ làm căn cứ. Nếu không đủ bằng chứng xác định scale, money_scale=1 và giữ nguyên con số đọc được trong unit_price/total_price/total_amount; không để các field tiền thành null chỉ vì chưa biết có phải nghìn đồng hay không. Chỉ dùng null khi bản thân con số không đọc được.
 - Ví dụ tổng quát: nếu số tiền nhìn thấy là “12”, chứng từ dùng đơn vị nghìn đồng và phép tính dòng xác nhận, raw_unit_price="12", money_scale=1000, unit_price=12000. Không áp dụng quy tắc này cho số lượng, quy cách, mã hàng hoặc số hóa đơn.
 - line_type: PRODUCT với hàng mua thông thường; PROMOTION_ITEM với hàng tặng thực tế có tên và số lượng.
 - Nếu các cột không đủ rõ để biết quan hệ đơn vị, để package_quantity/package_unit/price_unit là null và vẫn giữ total_price đọc được.
@@ -144,6 +145,7 @@ Chỉ lấy những thông tin thực sự xuất hiện hoặc có thể xác �
 - Hàng tặng thực tế có tên và số lượng đưa vào items với line_type="PROMOTION_ITEM"; giá bằng 0 chỉ khi hóa đơn thể hiện như vậy.
 - Không dùng -1 làm đơn giá thay cho thông tin khuyến mại. Giá trị không rõ phải là null.
 - Chiết khấu/giảm giá có mô tả rõ có thể ghi trong promotions; không tự phân bổ vào từng mặt hàng.
+- promotions.amount của chiết khấu/giảm giá là độ lớn số tiền thực tế được trừ, trả số dương theo VND. Nếu có cả các dòng thành phần và một dòng tổng cho cùng khoản giảm, chỉ trả giá trị hiệu lực một lần, không cộng trùng.
 
 6. BỎ QUA:
 - điểm thưởng
@@ -196,20 +198,22 @@ const compactInvoiceExtractionPrompt = `Đọc các ảnh theo thứ tự như c
 - Dòng rõ là hàng thực tế nhưng thiếu field: giữ item và field thiếu=null. Không đủ bằng chứng là giao dịch: không tạo item.
 - Kiểm tra từng dòng sau khi đọc toàn bộ phiếu. Dòng hủy rõ: line_status=CANCELLED và nêu ngắn gọn bằng chứng; SAPI sẽ không nhập dòng này. Chỉ sửa một field thì dùng giá trị thay thế rõ. Mơ hồ giữa nét gạch/đường bảng/tay che: UNCERTAIN. Còn hiệu lực rõ: ACTIVE. Không coi việc vẫn đọc được chữ dưới nét gạch là bằng chứng ACTIVE.
 - Hàng mua thường: PRODUCT. Hàng tặng có tên và số lượng: PROMOTION_ITEM. Chương trình, chiết khấu hay điều chỉnh không phải hàng tồn kho: đưa vào promotions, không tạo item.
+- Với chiết khấu/giảm giá, promotions.amount là độ lớn tiền thực tế được trừ, dùng số dương theo VND. Không lặp cả khoản thành phần và dòng tổng nếu chúng biểu diễn cùng một giá trị.
 
 3. Giữ nguyên quan hệ số lượng–đơn vị–quy cách–giá
 - name, quantity, unit và unit_price giữ đúng cột/nhãn trên chứng từ. Nếu vùng số lượng có nhiều cột đơn vị, lần theo đường kẻ/căn chỉnh và lấy unit từ tiêu đề của chính ô có số; không dùng tiêu đề cột bên cạnh hay đơn vị giá.
 - raw_unit_column chỉ chứa ô ĐVT riêng; nếu đơn vị nằm ở tiêu đề con của vùng số lượng thì null. quantity_cells phải giữ mọi cột số lượng theo thứ tự trái sang phải dưới dạng {sub_header,value}, kể cả ô trống với value=null; không gộp cột trước khi trả.
 - Tự nhận diện quy cách từ nhãn, tiêu đề, cột và cấu trúc bảng. Chỉ ghi package_quantity khi có hệ số đóng gói/quy đổi rõ và chỉ ghi package_unit khi đơn vị con đi kèm được thể hiện rõ; không có/không chắc thì null.
+- Chỉ có một đơn vị thông thường không phải quy cách: package_quantity/package_unit phải null; không tạo quy cách chỉ vì unit, raw_unit_column hoặc price_unit có giá trị hay trùng nhau.
 - Không tạo quy cách chỉ từ tên sản phẩm, kiến thức sản phẩm, phép tính thành tiền hoặc một con số đứng riêng. price_unit chỉ ghi khi cấu trúc chứng từ thể hiện rõ đơn giá áp dụng cho đơn vị nào.
 - total_price ưu tiên số thành tiền in/viết trên dòng, không ép thành quantity × unit_price. Thành tiền có thể là quantity × package_quantity × unit_price nếu bố cục chứng từ thể hiện quan hệ đó.
 - Không suy ra field còn thiếu bằng cách tính ngược. Không lấy dữ liệu của tờ khác lọt vào ảnh.
 - Trường số là JSON number sau khi bỏ ký hiệu tiền và dấu phân cách hàng nghìn theo ngữ cảnh; dấu số mơ hồ thì null.
-- raw_unit_price/raw_total_price/raw_total_amount giữ chuỗi tiền nhìn thấy. unit_price/total_price/total_amount trả theo VND. money_scale=1000 khi có nhãn nghìn/ngàn/k/000đ. Với HANDWRITTEN/MIXED hoặc phiếu điền khung có số tiền viết tay không ghi đơn vị, loại hàng phải khiến cách hiểu theo VND nguyên gốc rõ ràng phi thực tế còn ×1.000 hợp lý, và phải có thêm ít nhất một bằng chứng độc lập: nhiều giá/tổng viết tắt nhất quán hoặc phép tính khớp trên nhiều dòng/tổng phiếu. Không dùng riêng giá thị trường hay riêng số nhỏ; chỉ một dòng, hàng đọc không chắc, mâu thuẫn hoặc hai cách hiểu đều hợp lý thì money_scale=null. money_scale=1 khi ghi theo đồng.
+- raw_unit_price/raw_total_price/raw_total_amount giữ chuỗi tiền nhìn thấy. unit_price/total_price/total_amount là JSON number. money_scale=1000 khi có nhãn nghìn/ngàn/k/000đ. Với HANDWRITTEN/MIXED hoặc phiếu điền khung có số tiền viết tay không ghi đơn vị, loại hàng phải khiến cách hiểu theo VND nguyên gốc rõ ràng phi thực tế còn ×1.000 hợp lý, và phải có thêm ít nhất một bằng chứng độc lập: nhiều giá/tổng viết tắt nhất quán hoặc phép tính khớp trên nhiều dòng/tổng phiếu. Không dùng riêng giá thị trường hay riêng số nhỏ. Không đủ bằng chứng scale thì money_scale=1 và giữ nguyên số đọc được; field tiền chỉ null khi không đọc được con số.
 
 4. Tổng và điều chỉnh
 - total_amount lấy tổng còn hiệu lực được ghi trên hóa đơn; tổng cũ bị gạch thì dùng tổng thay thế rõ. Không có/không chắc thì null, không tự tính bù.
-- promotions chỉ chứa mô tả và số tiền nhìn thấy rõ; không dùng -1 thay cho khuyến mại và không tự phân bổ chiết khấu.
+- promotions chỉ chứa mô tả và số tiền nhìn thấy rõ; không dùng -1 thay cho khuyến mại và không tự phân bổ chiết khấu. amount của khoản giảm là số dương theo VND; không lặp cả dòng thành phần và dòng tổng của cùng khoản giảm.
 
 5. Ràng buộc
 - Không mapping sản phẩm/nhà cung cấp, không tạo ID/mã, không chuẩn hóa tên sang danh mục.

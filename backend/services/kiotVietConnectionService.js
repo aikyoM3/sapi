@@ -81,7 +81,35 @@ async function loadConnectionConfig(pool, userId) {
 
 async function checkConnection(pool, userId) {
   const result = await verifyKiotViet(await loadConnectionConfig(pool, userId));
-  await pool.query("UPDATE kiotviet_connections SET retailer_name=$1,last_verified_at=NOW(),status='CONNECTED',updated_at=NOW() WHERE user_id=$2", [result.retailerName, userId]);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("UPDATE kiotviet_connections SET retailer_name=$1,last_verified_at=NOW(),status='CONNECTED',updated_at=NOW() WHERE user_id=$2", [result.retailerName, userId]);
+    // A successful connection check is authoritative for the current
+    // retailer. Refresh the branch cache here as well, otherwise a branch ID
+    // left by the previous retailer can make every purchase-order request fail
+    // even though authentication itself succeeds.
+    const branchIds = (result.branches || []).map((branch) => Number(branch.id)).filter(Number.isFinite);
+    if (branchIds.length) await client.query(
+      'DELETE FROM kiotvietbranch WHERE user_id=$1 AND NOT (kiotviet_id=ANY($2::bigint[]))',
+      [userId, branchIds],
+    );
+    else await client.query('DELETE FROM kiotvietbranch WHERE user_id=$1', [userId]);
+    for (const branch of result.branches || []) await client.query(`
+      INSERT INTO kiotvietbranch(user_id,kiotviet_id,branch_name,address,contact_number,kiotviet_modified_at)
+      VALUES($1,$2,$3,$4,$5,$6)
+      ON CONFLICT (user_id,kiotviet_id) DO UPDATE SET branch_name=EXCLUDED.branch_name,
+        address=EXCLUDED.address,contact_number=EXCLUDED.contact_number,
+        kiotviet_modified_at=EXCLUDED.kiotviet_modified_at
+    `, [userId, branch.id, branch.branchName || branch.name || `Branch ${branch.id}`,
+    branch.address || null, branch.contactNumber || null, branch.modifiedDate || null]);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
   return result;
 }
 
